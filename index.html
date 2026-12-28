@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Control CC</title>
+<meta name="robots" content="noindex,nofollow"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#075a80"><meta name="apple-mobile-web-app-title" content="Control CC">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icono-192.png"><link rel="apple-touch-icon" href="icono-180.png">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b1a22);--ink:light-dark(#10222c,#eaf2f5);--line:light-dark(#9fb0b8,#3d5865);--act:light-dark(#075a80,#6cc4ea);--ai:light-dark(#fff,#07202c);--hot:light-dark(#b3200e,#ff8a70)}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;padding:16px}
+form{width:100%;max-width:360px;display:grid;gap:14px}h1{font-size:28px;line-height:1.1;margin:0}p{margin:0}img{width:72px;border-radius:14px}
+label{display:grid;gap:4px;font-weight:500}input,button{font:inherit;min-height:48px;border-radius:8px;border:1px solid var(--line);padding:8px 12px;background:var(--bg);color:inherit}
+button{background:var(--act);color:var(--ai);border:0;font-weight:600;cursor:pointer}button:disabled{opacity:.6}.ck{display:flex;gap:10px;align-items:center}.ck input{width:24px;height:24px;min-height:0}
+#m{color:var(--hot);font-weight:600}:focus-visible{outline:3px solid #c9713f;outline-offset:2px}[hidden]{display:none!important}
+</style></head><body>
+<form id="f" hidden><img src="icono-192.png" alt=""><h1>Control CC</h1><p>Acceso solo para usuarios autorizados.</p>
+<label>Usuario<input id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+<label>Contraseña<input id="p" type="password" name="password" autocomplete="current-password" required></label>
+<label class="ck"><input type="checkbox" id="k" checked>Mantener la sesión 12 horas en este teléfono</label>
+<p id="m" role="alert"></p><button id="b">Entrar</button></form>
+<script>
+(()=>{
+const $=i=>document.getElementById(i),T=new TextEncoder,b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt()),S=crypto.subtle;
+const idb=(m,f)=>new Promise((ok,no)=>{const q=indexedDB.open('control-cc-sesion',1);q.onupgradeneeded=()=>q.result.createObjectStore('s');q.onerror=()=>no(q.error);q.onsuccess=()=>{const d=q.result,t=d.transaction('s',m),r=f(t.objectStore('s'));t.oncomplete=()=>{d.close();ok(r.result)};t.onerror=()=>no(t.error)}});
+const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+const salir=async()=>{await idb('readwrite',o=>o.delete('a')).catch(()=>{});sessionStorage.removeItem('cc');location.reload()};
+const abrir=async(A,K,nombre)=>{const t=new TextDecoder().decode(await S.decrypt({name:'AES-GCM',iv:b64(A.app.iv)},K,b64(A.app.d)));window.CC_SESION={nombre,salir};document.open();document.write(t);document.close()};
+let A=null;
+(async()=>{
+ if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+ try{const r=await fetch('acceso.json');if(!r.ok)throw 0;A=await r.json()}catch{$('f').hidden=false;$('m').textContent='No se pudo cargar la app. Revisa la conexión y vuelve a abrirla.';$('b').disabled=true;return}
+ try{const s=await idb('readonly',o=>o.get('a'));if(s&&s.v==A.v&&(s.hasta>Date.now()||s.tab&&s.tab==sessionStorage.getItem('cc')))return await abrir(A,s.K,s.nombre)}catch{}
+ $('f').hidden=false;$('u').focus()})();
+let fallos=0;
+$('f').onsubmit=async e=>{e.preventDefault();if(!A)return;$('b').disabled=true;$('m').textContent='';$('b').textContent='Comprobando…';let K=null,nombre='';
+ try{const u=$('u').value.trim().toLowerCase(),id=hex(await S.digest('SHA-256',T.encode(A.sal+'|'+u))).slice(0,32),x=A.usuarios[id]||{sal:A.sal,iv:A.app.iv,d:'AAAA'};
+  const base=await S.importKey('raw',T.encode($('p').value.normalize('NFC')),'PBKDF2',false,['deriveKey']),kek=await S.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:b64(x.sal),iterations:A.iter},base,{name:'AES-GCM',length:256},false,['decrypt']);
+  const o=JSON.parse(new TextDecoder().decode(await S.decrypt({name:'AES-GCM',iv:b64(x.iv)},kek,b64(x.d))));nombre=o.n;K=await S.importKey('raw',b64(o.k),'AES-GCM',false,['decrypt'])}catch{}
+ if(!K){fallos++;await new Promise(r=>setTimeout(r,Math.min(8000,500*2**fallos)));$('m').textContent='Usuario o contraseña incorrectos.';$('b').textContent='Entrar';$('b').disabled=false;$('p').value='';$('p').focus();return}
+ try{const tab=crypto.randomUUID();sessionStorage.setItem('cc',tab);await idb('readwrite',o=>o.put({v:A.v,K,nombre,tab,hasta:$('k').checked?Date.now()+432e5:0},'a'))}catch{}
+ await abrir(A,K,nombre)};
+})();
+</script></body></html>
